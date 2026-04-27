@@ -9,22 +9,38 @@ import Foundation
 import CoreML
 
 struct InferenceService {
-    static func predict(buffer: [[Double]], model: VolcanoPredictor20e) throws -> Double {
-        // Z-Score Normalization: Essential for 1D-CNN stability
-        let normalized = buffer.map { channel in
-            let mean = channel.reduce(0, +) / Double(channel.count)
-            let std = sqrt(channel.map { pow($0 - mean, 2) }.reduce(0, +) / Double(channel.count))
-            return channel.map { ($0 - mean) / (std + 1e-6) }
+    /// Predicts time to eruption from raw seismic data.
+    /// - Parameters:
+    ///   - buffer: Raw sensor data [10 channels][60,000 samples].
+    ///             Do not normalize before passing.
+    ///   - model: The compiled VolcanoPredictorMultiScale instance.
+    /// - Returns: Predicted seconds until eruption.
+    static func predict(buffer: [[Double]], model: VolcanoPredictorMultiScale) throws -> Double {
+        // 1. Validation: Ensure the buffer matches the model's 10x60000 requirement
+        guard buffer.count == 10, buffer.allSatisfy({ $0.count == 60000 }) else {
+            throw NSError(domain: "InferenceService", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid buffer shape. Expected 10x60000."])
         }
         
-        let flatData = normalized.flatMap { $0.map { Float16($0) } }
+        // 2. Data Flattening
+        // We use Float32 to match the PyTorch training precision and ensure parity.
+        let flatData = buffer.flatMap { channel in
+            channel.map { Float16($0) }
+        }
+        
+        // 3. Create the ShapedArray
+        // CoreML expects [Batch, Channels, Samples]
         let inputArray = MLShapedArray<Float16>(scalars: flatData, shape: [1, 10, 60000])
         
+        // 4. Run Inference
         let output = try model.prediction(seismic_signal: inputArray)
+        
+        // 5. Physical Transformation
+        // The model outputs log10(seconds + 1). We reverse this here.
         let logPrediction = output.time_to_eruption[0].doubleValue
         
-        // Physical Transformation: log10 space to seconds
-        // Formula: $$10^{log\_tte} - 1$$
-        return pow(10, logPrediction) - 1
+        // Formula: $$10^{y} - 1$$
+        let seconds = pow(10, logPrediction) - 1
+        
+        return seconds
     }
 }

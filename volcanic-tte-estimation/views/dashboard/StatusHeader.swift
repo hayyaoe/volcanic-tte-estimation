@@ -12,8 +12,8 @@ struct StatusHeader: View {
     
     private var risk: (text: String, color: Color) {
         if seconds <= 0 { return ("CALIBRATING", .gray) }
-        if seconds < 86400 * 7 { return ("CRITICAL", .red) }      // 1 Week
-        if seconds < 86400 * 30 { return ("WARNING", .orange) }   // 1 Month
+        if seconds < 86400 * 10 { return ("CRITICAL", .red) }
+        if seconds < 86400 * 30 { return ("WARNING", .orange) }
         return ("STABLE", .green)
     }
     
